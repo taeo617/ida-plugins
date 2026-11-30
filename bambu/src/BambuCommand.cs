@@ -39,6 +39,7 @@ namespace IDA.Bambu
             var optPins = new OptionToggle(st.GetBool("pins", true), "Off", "On");
             var optExport = new OptionToggle(st.GetBool("export", true), "Off", "On");
             var optGap = new OptionDouble(st.GetDouble("gap", 5.0), 1.0, 50.0);
+            var optClear = new OptionDouble(st.GetDouble("clearance", 0.3), 0.05, 1.0); // 퍼즐 이음 틈 (사방, mm)
             // Prefer: 판보다 큰 것을 기울여 넣을지 / 나눠서 눕힐지 (Auto = 점수로 판단)
             int prefer = Math.Max(0, Array.IndexOf(PreferNames, st.GetString("prefer", "Auto")));
 
@@ -56,6 +57,7 @@ namespace IDA.Bambu
                 go.ClearCommandOptions();
                 go.AddOptionToggle("Split", ref optSplit);
                 go.AddOptionToggle("Pins", ref optPins);
+                go.AddOptionDouble("Clearance", ref optClear);
                 int preferOpt = go.AddOptionList("Prefer", PreferNames, prefer);
                 go.AddOptionDouble("Gap", ref optGap);
                 go.AddOptionToggle("ExportSTL", ref optExport);
@@ -89,7 +91,7 @@ namespace IDA.Bambu
             }
             st.SetBool("split", optSplit.CurrentValue); st.SetBool("pins", optPins.CurrentValue);
             st.SetBool("export", optExport.CurrentValue); st.SetDouble("gap", optGap.CurrentValue);
-            st.SetString("prefer", PreferNames[prefer]);
+            st.SetString("prefer", PreferNames[prefer]); st.SetDouble("clearance", optClear.CurrentValue);
 
             double mm = RhinoMath.UnitScale(UnitSystem.Millimeters, doc.ModelUnitSystem); // 1mm = 문서 단위로 몇
             double toMm = 1.0 / mm;
@@ -127,7 +129,7 @@ namespace IDA.Bambu
                     int pieces0 = EstimatePieces(an.Free, pw - 6 * mm, ph, mm);
                     double thick = an.Free.Height * toMm;          // 눕혔을 때 두께 = 자른 면의 폭
                     bool pinOk = thick >= 8;                       // Ø4.2 핀 + 양쪽 벽 여유
-                    double splitCost = an.Free.Score + (pieces0 - 1) * (0.6 + (pinOk ? 0 : 0.8));
+                    double splitCost = an.Free.Score + (pieces0 - 1) * (0.6 + (pinOk ? 0 : optPins.CurrentValue ? 0.3 : 0.8)); // 얇으면 퍼즐 이음(핀보다 약간 손이 감)
                     string fitDesc = an.Fit == null ? null
                         : $"바닥 폭 {an.Fit.BaseWidth * toMm:0}mm·높이 {an.Fit.Height * toMm:0}mm, 서포트 {an.Fit.OverhangArea * toMm * toMm:0}mm²";
                     if (an.Fit == null) { doSplit = true; why = "어느 방향으로도 판에 안 들어감"; }
@@ -140,8 +142,7 @@ namespace IDA.Bambu
                     if (doSplit && canSplit)
                     {
                         log.Add($"• {name}: 눕혀서 나눔 — {why}");
-                        var pieces = Split.ToFit(brep, an.Free.Xform, pw - 6 * mm, ph, optPins.CurrentValue, mm, tol, log);
-                        if (!pinOk && optPins.CurrentValue) log.Add($"    두께 {thick:0.#}mm라 핀이 들어갈 자리가 없어요 → 자른 면은 접착(CA·에폭시) 권장");
+                        var pieces = Split.ToFit(brep, an.Free.Xform, pw - 6 * mm, ph, optPins.CurrentValue, mm, tol, log, optClear.CurrentValue);
                         int k = 0;
                         foreach (var pc in pieces)
                         {
