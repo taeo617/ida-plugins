@@ -35,7 +35,7 @@ namespace IDA.A4Draw
             Resizable = false;
             Width = 820;
 
-            string[] names = { "탑뷰", "정면", "우측면", "바닥면", "배면", "좌측면", "3D 뷰" };
+            string[] names = { "탑뷰", "정면", "우측면", "바닥면", "배면", "좌측면", "퍼스펙" };
             _views = names.Select((t, i) => new Chip(t, 92) { Checked = o.Views[i] }).ToArray();
             foreach (var c in _views) c.Changed += _ => Update();
 
@@ -114,10 +114,10 @@ namespace IDA.A4Draw
             void Pick(params int[] on) { for (int i = 0; i < _views.Length; i++) _views[i].Checked = on.Contains(i); Update(); }
             var bTop = new FlatButton("탑뷰만", 74, 26); bTop.Click += () => Pick(0);
             var bThree = new FlatButton("삼면도", 74, 26); bThree.Click += () => Pick(0, 1, 2);
-            var bThree3D = new FlatButton("삼면도 + 3D", 96, 26); bThree3D.Click += () => Pick(0, 1, 2, A4DrawingCommand.View3D);
+            var bThree3D = new FlatButton("삼면도 + 퍼스펙", 112, 26); bThree3D.Click += () => Pick(0, 1, 2, A4DrawingCommand.View3D);
 
-            _angle = new Segmented(240, 26, "등각 (아이소)", "Perspective 뷰 각도") { SelectedIndex = _o.Angle };
-            _angle.ToolTip = "등각: 왼쪽 앞 위에서 본 표준 3D 그림. Perspective 뷰 각도: 지금 Perspective 뷰에서 보이는 방향 그대로";
+            _angle = new Segmented(240, 26, "기본 (왼쪽 앞 위)", "지금 Perspective 뷰") { SelectedIndex = _o.Angle };
+            _angle.ToolTip = "기본: 왼쪽 앞 위에서 본 표준 각도. 지금 Perspective 뷰: 라이노 Perspective 뷰에서 보이는 방향 그대로";
 
             var grid = new TableLayout { Spacing = new Size(6, 6) };
             grid.Rows.Add(new TableRow(_views[0], _views[1], _views[2], new TableCell(null, true)));
@@ -132,8 +132,8 @@ namespace IDA.A4Draw
                     Split(Theme.L("뷰", Theme.BodyBold), HRow(6, bTop, bThree, bThree3D)),
                     Theme.L("눌러서 켜고 끄기 · 여러 개 골라도 돼요", Theme.Small, Theme.Sub),
                     grid,
-                    Field("3D 각도", _angle),
-                    Theme.L("3D 뷰는 치수 없이 외형선만, 길이가 일그러지지 않는 평행 투영이에요", Theme.Small, Theme.Faint),
+                    Field("퍼스펙 각도", _angle),
+                    Theme.L("퍼스펙은 치수 없이 외형선만 그려요", Theme.Small, Theme.Faint),
                 }
             };
         }

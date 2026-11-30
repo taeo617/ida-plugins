@@ -60,7 +60,7 @@ namespace IDA.A4Draw
 
         public const int ViewCount = 7, View3D = 6;
         public static readonly string[] ViewNames = { "Top", "Front", "Right", "Bottom", "Back", "Left", "3D" };
-        public static readonly string[] ViewKo = { "탑뷰", "정면", "우측면", "바닥면", "배면", "좌측면", "3D" };
+        public static readonly string[] ViewKo = { "탑뷰", "정면", "우측면", "바닥면", "배면", "좌측면", "퍼스펙" };
         public static readonly string[] ScaleNames = { "Auto", "5to1", "2to1", "1to1", "1to2", "1to5", "1to10", "1to20", "1to50" };
         public static readonly double[] ScaleValues = { 0, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02 };
         static readonly string[] LayoutNames = { "Single", "Three", "Three3D", "Custom" };
@@ -213,7 +213,7 @@ namespace IDA.A4Draw
         {
             var set = vs.Select(v => v.View).OrderBy(v => v).ToList();
             if (set.SequenceEqual(new[] { 0, 1, 2 })) return "삼면도";
-            if (set.SequenceEqual(new[] { 0, 1, 2, View3D })) return "삼면도 + 3D";
+            if (set.SequenceEqual(new[] { 0, 1, 2, View3D })) return "삼면도 + 퍼스펙";
             return string.Join("·", set.Select(v => ViewKo[v]));
         }
 
@@ -258,6 +258,7 @@ namespace IDA.A4Draw
             Point3d P(double x, double y) => new Point3d(O.X + x * u, O.Y + y * u, 0);
             var pageId = Guid.NewGuid();
             var added = new List<Guid>();
+            var dryBox = BoundingBox.Empty;   // 뷰 묶음 실제 크기 (한 번 그려서 잼)
             Guid Add(GeometryBase g, string layer, ObjectAttributes a = null)
             {
                 a = a ?? Page.Attrs(doc, layer, pageId);
@@ -300,10 +301,12 @@ namespace IDA.A4Draw
             // 뷰마다: 칸 가운데에 놓고 치수·뷰 이름
             double cx0 = (areaX0 + areaX1) / 2 - totalW / 2, top = (areaY0 + areaY1) / 2 + totalH / 2;
             int nDims = 0;
+            void PlaceViews(double sx, double sy)
+            {
             foreach (var v in vs)
             {
-                double cellX = cx0 + Enumerable.Range(0, v.Col).Sum(c => s * colW[c] + GapX) + s * colW[v.Col] / 2;
-                double cellY = top - Enumerable.Range(0, v.Row).Sum(r => s * rowH[r] + GapY) - s * rowH[v.Row] / 2;
+                double cellX = sx + cx0 + Enumerable.Range(0, v.Col).Sum(c => s * colW[c] + GapX) + s * colW[v.Col] / 2;
+                double cellY = sy + top - Enumerable.Range(0, v.Row).Sum(r => s * rowH[r] + GapY) - s * rowH[v.Row] / 2;
                 var dc = v.BB.Center;
                 var xf = Transform.Translation(P(cellX, cellY) - Point3d.Origin) * Transform.Scale(Point3d.Origin, s) * Transform.Translation(Point3d.Origin - new Point3d(dc.X, dc.Y, 0));
                 var placed = new List<(Curve Curve, string Layer)>();
@@ -316,9 +319,25 @@ namespace IDA.A4Draw
                 var gbb = BoundingBox.Empty;
                 foreach (var p in placed) if (p.Layer != "숨은선") gbb.Union(p.Curve.GetBoundingBox(true));
                 if (v.View != View3D) nDims += Dims(doc, placed, gbb, ds, s, u, v.W, v.H, maxCircles, g => Add(g, "치수"));
-                string label = v.View == View3D ? (opt.Angle == 0 ? "3D (등각)" : "3D") : single ? $"{ViewKo[v.View]}  {Page.ScaleText(s)}" : ViewKo[v.View];
+                string label = v.View == View3D ? "퍼스펙" : single ? $"{ViewKo[v.View]}  {Page.ScaleText(s)}" : ViewKo[v.View];
                 Text(label, (gbb.Center.X - O.X) / u, (gbb.Min.Y - O.Y) / u - (v.View == View3D ? 8 : 24), 3, TextJustification.BottomCenter);
             }
+
+            }
+            // 한 번 재 보고(선·치수·뷰 이름 전체 묶음), 그 묶음이 그림 영역(도곽 안, 표제란 위) 가운데 오게 다시 그림
+            int first = added.Count;
+            PlaceViews(0, 0);
+            for (int i = first; i < added.Count; i++) { var ro = doc.Objects.FindId(added[i]); if (ro != null) dryBox.Union(ro.Geometry.GetBoundingBox(true)); }
+            for (int i = first; i < added.Count; i++) doc.Objects.Delete(added[i], true);
+            added.RemoveRange(first, added.Count - first);
+            nDims = 0;
+            double shiftX = 0, shiftY = 0;
+            if (dryBox.IsValid)
+            {
+                shiftX = (M + PW - M) / 2 - (dryBox.Center.X - O.X) / u;
+                shiftY = (M + TB_H + PH - M) / 2 - (dryBox.Center.Y - O.Y) / u;
+            }
+            PlaceViews(shiftX, shiftY);
 
             // 하단 띠 표제란 (found/Founded): 도곽 안 아래쪽 전체 폭 검은 띠 + 흰 로고 + 칸마다 이름(회색)·값(흰색)
             double bx0 = M, bx1 = PW - M, by0 = M, by1 = M + TB_H;
@@ -425,7 +444,7 @@ namespace IDA.A4Draw
                         var vp = doc.Views.Select(x => x.ActiveViewport).FirstOrDefault(x => x.IsPerspectiveProjection && x.Name == "Perspective")
                               ?? doc.Views.Select(x => x.ActiveViewport).FirstOrDefault(x => x.IsPerspectiveProjection);
                         if (vp != null) dir = vp.CameraDirection;
-                        else RhinoApp.WriteLine("Perspective 뷰가 없어 3D는 등각으로 그려요.");
+                        else RhinoApp.WriteLine("Perspective 뷰가 없어 퍼스펙은 기본 각도로 그려요.");
                     }
                     dir.Unitize();
                     var up = Vector3d.ZAxis - (Vector3d.ZAxis * dir) * dir;
